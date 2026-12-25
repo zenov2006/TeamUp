@@ -1,4 +1,3 @@
-"""Проверка API на отдельной PostgreSQL с очисткой созданного проекта."""
 import unittest
 from uuid import uuid4
 
@@ -52,3 +51,26 @@ class ApiTest(unittest.TestCase):
             with Session(engine) as db:
                 self.assertIsNone(db.get(Application, second))
 
+
+    def test_validation_and_missing_records(self):
+        with TestClient(app) as client:
+            for endpoint in ("/api/projects", "/api/applications"):
+                with self.subTest(endpoint=endpoint):
+                    missing = f"{endpoint}/-1"
+                    self.assertEqual(client.get(missing).status_code, 404)
+                    self.assertEqual(client.delete(missing).status_code, 404)
+                    self.assertEqual(client.get(f"{endpoint}/wrong").status_code, 422)
+
+            valid = dict(title="Карта", description="Кампус", role="Дизайнер", tags=["UX"])
+            for fields in ({"tags": []}, {"tags": ["  "]}, {"role": " "}, {"unknown": 1}):
+                with self.subTest(fields=fields):
+                    result = client.put("/api/projects/-1", json={**valid, **fields})
+                    self.assertEqual(result.status_code, 422)
+                    self.assertIn(next(iter(fields)), result.json()["detail"][0]["loc"])
+
+            self.assertEqual(client.put("/api/projects/-1", json=valid).status_code, 404)
+            result = client.patch("/api/applications/-1", json={"status": "accepted"})
+            self.assertEqual(result.status_code, 404)
+            invalid = client.post("/api/applications", json={"project_id": 0, "applicant": " "})
+            self.assertEqual(invalid.status_code, 422)
+            self.assertEqual(len(invalid.json()["detail"]), 2)

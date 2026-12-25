@@ -20,7 +20,6 @@ def save[T: Base](db: Session, record: T) -> T:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        # Ограничение БД защищает и от двух одновременных запросов.
         if error.orig.diag.constraint_name == "one_application_per_student":
             raise HTTPException(409, "Вы уже подали заявку в этот проект") from error
         if error.orig.sqlstate == "23503":
